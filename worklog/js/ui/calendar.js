@@ -1,7 +1,7 @@
 import { state, setYm, getHolidayMap, getPerformancePct, setTab } from '../store.js'
 import { addMonths, monthGrid, monthLabel, todayStr, WEEK_CN } from '../date.js'
 import { calcMonth, LEAVE_LABEL } from '../calc.js'
-import { esc, fmtDays, fmtH, fmtMoney, fmtCurrency } from './dom.js'
+import { esc, fmtDays, fmtH, fmtCurrency } from './dom.js'
 import { openDaySheet } from './day-sheet.js'
 
 function holidayKind(h) {
@@ -28,34 +28,32 @@ function cellHtml(date, inMonth, summary, map, today) {
 
   if (calc) {
     cls.push(`is-${calc.status}`)
-    if (calc.projected) cls.push('is-projected')
 
     if (calc.status === 'work') {
       const ot = calc.overtimeHours || 0
-      main = ot > 0 ? `+${fmtH(ot)}h` : '0h'
-      mainCls =
-        ot > 0
-          ? `is-ot ${calc.ot3 > 0 ? 'is-ot3' : calc.ot2 > 0 ? 'is-ot2' : 'is-ot15'}`
-          : 'is-zero'
-      const shiftMark = calc.shiftName ? calc.shiftName.slice(0, 1) : '班'
-      sub = `${shiftMark}${calc.projected ? ' · 预' : ''}`
+      if (ot > 0) {
+        main = `+${fmtH(ot)}h`
+        mainCls = `is-ot ${calc.ot3 > 0 ? 'is-ot3' : calc.ot2 > 0 ? 'is-ot2' : 'is-ot15'}`
+      }
       aria += `，${calc.shiftName || '班次'}，上班 ${fmtH(calc.hours)} 小时，加班 ${fmtH(ot)} 小时${calc.projected ? '，预计' : ''}`
     } else if (calc.status === 'planned') {
       main = '排'
       mainCls = 'is-planned'
-      sub = '排休'
-      aria += '，排休，不计薪'
+      aria +=
+        calc.dayType === 'workday' && calc.absentDays > 0
+          ? '，排休，预计按缺勤抵扣'
+          : '，排休，正常休息'
     } else if (calc.status === 'leave') {
       const short = { annual: '年', sick: '病', personal: '事', comp: '调' }[calc.leaveType] || '假'
       main = short
       mainCls = 'is-leave'
-      sub = `${fmtDays(calc.days)}天`
+      sub = Number(calc.days) === 1 ? '' : `${fmtDays(calc.days)}天`
       aria += `，${LEAVE_LABEL[calc.leaveType] || '请假'} ${fmtDays(calc.days)} 天`
     } else if (calc.status === 'rest' || calc.status === 'absent') {
       const absent = calc.status === 'absent' || calc.absentDays > 0
       main = absent ? '缺' : '休'
       mainCls = absent ? 'is-absent' : 'is-rest'
-      sub = absent && Number(calc.days) % 1 !== 0 ? `${fmtDays(calc.days)}天` : ''
+      sub = absent && Number(calc.days) !== 1 ? `${fmtDays(calc.days)}天` : ''
       aria += absent ? `，缺勤 ${fmtDays(calc.days || 1)} 天` : '，休息'
     } else {
       aria += '，未填'
@@ -65,23 +63,14 @@ function cellHtml(date, inMonth, summary, map, today) {
 
   return `<button class="${cls.join(' ')}" type="button" data-date="${date}" ${inMonth ? '' : 'tabindex="-1"'} aria-label="${esc(aria)}">
     <span class="cell-top"><span class="dnum">${dayNum}</span>${kind ? `<span class="cell-kind kind-${h.type}" aria-hidden="true">${kind}</span>` : ''}</span>
-    ${main ? `<span class="cell-main ${mainCls}" aria-hidden="true">${main}</span>` : '<span class="cell-main"></span>'}
-    <span class="cell-sub" aria-hidden="true">${esc(sub)}</span>
+    ${main ? `<span class="cell-main ${mainCls}" aria-hidden="true">${main}</span>` : ''}
+    ${sub ? `<span class="cell-sub" aria-hidden="true">${esc(sub)}</span>` : ''}
   </button>`
 }
 
-function legendHtml() {
-  return `<div class="legend cal-legend" aria-label="日历图例">
-    <span><b class="legend-hours">+2.0h</b> 加班时长</span>
-    <span><i class="legend-dash"></i> 预计</span>
-    <span><b class="legend-kind">法</b> 日期角标</span>
-    <span>淡字为班次</span>
-  </div>`
-}
-
-function smallCount(label, value, projected, unit = '天') {
-  return `<div class="si"><span class="k">${label}</span><span class="v">${fmtDays(value)} ${unit}</span>${
-    projected > 0 ? `<small>含预计 ${fmtDays(projected)} ${unit}</small>` : '<small>已记录</small>'
+function summaryItem(label, value, note = '') {
+  return `<div class="si"><span class="k">${label}</span><span class="v">${value}</span>${
+    note ? `<small>${note}</small>` : ''
   }</div>`
 }
 
@@ -129,20 +118,9 @@ export function renderCalendar(root) {
       <div class="pay-main">
         <span class="glance-label">本月应发估算 ${hasForecast ? '<span class="estimate-tag">含预计</span>' : ''}</span>
         <span class="pay-amount">${fmtCurrency(summary.estimatedPay)}</span>
-        <div class="pay-parts">
-          <span>底薪 <b>¥${fmtMoney(summary.monthlySalary)}</b></span>
-          <i aria-hidden="true">+</i>
-          <span>加班费 <b>¥${fmtMoney(summary.otPay)}</b></span>
-          ${summary.sickPay > 0 ? `<i aria-hidden="true">−</i><span>病假 <b>¥${fmtMoney(summary.sickPay)}</b></span>` : ''}
-        </div>
       </div>
       <button class="glance-link" type="button" data-stats>看明细 <span aria-hidden="true">›</span></button>
     </section>
-    <div class="month-meta">
-      <span>已出勤 ${fmtDays(actualWorkDays)} 天</span>
-      ${hasForecast ? `<span class="meta-forecast">预计 ${fmtDays(forecastWorkDays + t.projectedLeaveDays + t.projectedAbsentDays)} 天</span>` : ''}
-      <span>绩效 ${fmtDays(summary.performancePct)}%</span>
-    </div>
 
     <div class="cal-card">
       <div class="cal-head">
@@ -151,40 +129,24 @@ export function renderCalendar(root) {
       <div class="cal-grid">
         ${grid.map((d) => cellHtml(d, d.startsWith(prefix), summary, map, today)).join('')}
       </div>
-      ${hasAny ? '' : `<div class="hint cal-empty">${hasForecast ? '还没有已记录日期；虚线格是按默认班次的预计。' : '本月还没有记录，点任意日期开始'}</div>`}
-      ${legendHtml()}
     </div>
 
-    <section class="summary">
+    ${
+      hasAny || hasForecast
+        ? `<section class="summary">
       <div class="summary-top">
-        <div>
-          <div class="t">本月汇总</div>
-          <div class="s">${monthLabel(ym)}${hasForecast ? ` · 含预计 ${fmtDays(forecastWorkDays + t.projectedLeaveDays + t.projectedAbsentDays)} 天` : ''}</div>
-        </div>
-      </div>
-
-      <div class="offset-card">
-        <span class="offset-k">抵缺勤后加班</span>
-        <span class="offset-v">${fmtH(summary.otAfterOffset)}<small> h</small></span>
-        <span class="offset-note">缺勤、事假、调休已抵扣；3× 法定不参与抵扣</span>
+        <div class="t">本月汇总</div>
       </div>
 
       <div class="summary-grid">
-        ${smallCount('出勤', actualWorkDays, forecastWorkDays)}
-        ${smallCount('缺勤', actualAbsentDays, t.projectedAbsentDays)}
-        ${smallCount('请假', actualLeaveDays, t.projectedLeaveDays)}
+        ${summaryItem('出勤', `${fmtDays(actualWorkDays)} 天`, forecastWorkDays > 0 ? `含预计 ${fmtDays(forecastWorkDays)} 天` : '')}
+        ${summaryItem('缺勤', `${fmtDays(actualAbsentDays)} 天`, t.projectedAbsentDays > 0 ? `含预计 ${fmtDays(t.projectedAbsentDays)} 天` : '')}
+        ${summaryItem('请假', `${fmtDays(actualLeaveDays)} 天`, t.projectedLeaveDays > 0 ? `含预计 ${fmtDays(t.projectedLeaveDays)} 天` : '')}
+        ${summaryItem('抵扣后加班', `${fmtH(summary.otAfterOffset)} h`)}
       </div>
-
-      <details class="calc-details">
-        <summary>计算口径</summary>
-        <div class="hint">
-          缺勤、事假、调休按 8h/天，先冲减 2× 加班，再冲减 1.5× 加点；3× 法定不参与抵扣。
-          ${summary.owed > 0 ? `本月冲完后还有 ${fmtH(summary.owed)}h 待冲抵，不产生负加班，也不直接扣底薪。` : ''}
-          绩效 ${fmtDays(summary.performancePct)}% 只加成加班费，不减底薪。应发估算未扣社保、个税。
-        </div>
-      </details>
-      ${t.plannedDays > 0 ? `<div class="hint summary-foot">本月排休 ${fmtDays(t.plannedDays)} 天，不计薪，也不计入预计。</div>` : ''}
-    </section>
+    </section>`
+        : ''
+    }
   `
 
   root.querySelectorAll('[data-nav]').forEach((btn) => {

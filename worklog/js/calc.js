@@ -222,7 +222,9 @@ function projectedWorkRecord(date, settings) {
  * 法定加班(3×) 永不参与抵扣。
  *
  * options.today + options.includeForecast 都提供时，才只对当前月今天之后的无记录日期
- * 按默认班次做预估。预估不会写入原始记录，也不与真实记录混为同一口径。
+ * 按默认班次做预估。尚未到期的排休也属于预计：工作日的排休按缺勤参与抵扣，
+ * 休息日/法定节假日的排休仍只是正常休息。预估不会写入原始记录，也不与真实记录
+ * 混为同一口径。
  */
 export function calcMonth(ym, dayRecords, settings, holidayMap, options = {}) {
   const n = daysInMonth(ym)
@@ -298,6 +300,13 @@ export function calcMonth(ym, dayRecords, settings, holidayMap, options = {}) {
       }
     } else if (c.status === 'planned') {
       totals.plannedDays += c.days
+      if (forecastMonth && c.dayType === 'workday') {
+        // 排休尚未在原始记录里结算成休息；计算本月预计薪资时先按工作日出勤缺口处理。
+        c.absentDays = c.days
+        c.projected = true
+        totals.absentDays += c.days
+        totals.projectedAbsentDays += c.days
+      }
     } else if (c.status === 'empty') {
       totals.emptyDays++
     } else if (c.status === 'absent') {
@@ -418,7 +427,11 @@ export function calcToRow(c, settings) {
     c.status === 'work' ? c.hours.toFixed(2) : '',
     c.ot15 ? c.ot15.toFixed(2) : '',
     c.ot2 + c.ot3 ? (c.ot2 + c.ot3).toFixed(2) : '',
-    c.status === 'absent' || c.status === 'leave' || (c.status === 'rest' && c.absentDays > 0) ? c.days : '',
+    c.status === 'absent' ||
+    c.status === 'leave' ||
+    ((c.status === 'rest' || c.status === 'planned') && c.absentDays > 0)
+      ? c.days
+      : '',
     c.amount ? c.amount.toFixed(2) : '',
     (c.note || '').replace(/[\r\n,]/g, ' '),
   ]

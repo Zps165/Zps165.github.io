@@ -849,13 +849,6 @@ input[type="time"] {
   line-height: 1.05;
 }
 
-.hero .sub {
-  margin-top: 7px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-}
-
 .ring-card {
   margin-top: 12px;
 }
@@ -984,51 +977,6 @@ input[type="time"] {
 .rl-pay {
   color: var(--muted);
   font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ring-hint {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.formula-card {
-  margin-top: 12px;
-  background: var(--surface2);
-}
-
-.formula-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.formula-line b {
-  color: var(--text);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.formula-line .op {
-  color: var(--accent);
-  font-weight: 700;
-  padding: 0 2px;
-}
-
-.formula-total {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.formula-total b {
-  color: var(--text);
-  font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1823,30 +1771,6 @@ input[type="time"] {
   font-variant-numeric: tabular-nums;
 }
 
-.pay-parts,
-.hero-parts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.pay-parts b,
-.hero-parts b {
-  color: var(--text);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.pay-parts i,
-.hero-parts i {
-  color: var(--muted);
-  font-style: normal;
-}
-
 .glance-link {
   flex: none;
   display: inline-flex;
@@ -1865,19 +1789,6 @@ input[type="time"] {
 .glance-link span {
   font-size: 17px;
   line-height: 1;
-}
-
-.month-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 10px 3px 0;
-  color: var(--muted);
-  font-size: 10px;
-}
-
-.month-meta .meta-forecast {
-  color: var(--accent);
 }
 
 .cal-card {
@@ -1911,15 +1822,15 @@ input[type="time"] {
 .cell {
   position: relative;
   min-width: 0;
-  height: 64px;
+  height: 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 0 1px;
+  gap: 1px;
+  padding: 0 2px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 11px;
   background: transparent;
   color: var(--text);
   overflow: hidden;
@@ -1933,20 +1844,15 @@ input[type="time"] {
 
 .cell.is-rest,
 .cell.is-planned {
-  background: color-mix(in srgb, var(--rest) 7%, transparent);
+  background: color-mix(in srgb, var(--rest) 4%, transparent);
 }
 
 .cell.is-leave {
-  background: color-mix(in srgb, var(--leave) 7%, transparent);
+  background: color-mix(in srgb, var(--leave) 4%, transparent);
 }
 
 .cell.is-absent {
-  background: color-mix(in srgb, var(--absent) 7%, transparent);
-}
-
-.cell.is-projected {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  background: color-mix(in srgb, var(--absent) 4%, transparent);
 }
 
 .cell.today {
@@ -2008,13 +1914,13 @@ input[type="time"] {
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  min-height: 18px;
+  min-height: 14px;
   margin-top: 8px;
   color: var(--text);
-  font-size: 14px;
-  font-weight: 750;
+  font-size: 12px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.01em;
   line-height: 1;
   white-space: nowrap;
 }
@@ -2042,9 +1948,9 @@ input[type="time"] {
 .cell-main.is-ot15,
 .cell-main.is-ot2,
 .cell-main.is-ot3 {
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0;
 }
 
 .cell-main.is-rest {
@@ -2080,150 +1986,43 @@ input[type="time"] {
   white-space: nowrap;
 }
 
-.cal-empty {
-  margin-top: 6px;
-  text-align: center;
-  font-size: 10px;
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px 11px;
+.summary {
   margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.4;
+  padding: 10px 12px;
+  border-radius: 16px;
 }
 
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.legend-hours {
-  color: var(--ot15);
-  font-size: 10px;
-}
-
-.legend-dash {
-  width: 13px;
-  height: 10px;
-  border: 1px dashed var(--muted);
-  border-radius: 3px;
-}
-
-.legend-kind {
-  padding: 1px 3px;
-  border-radius: 3px;
-  background: var(--surface2);
-  font-size: 8px;
-}
-
-.offset-card {
-  margin-top: 14px;
-  padding: 13px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface2);
-}
-
-.offset-k {
-  display: block;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.offset-v {
-  display: block;
-  margin-top: 2px;
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.offset-v small {
+.summary-top .t {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0;
-}
-
-.offset-note {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 1.5;
+  letter-spacing: 0.02em;
 }
 
 .summary-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-  margin-top: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
 }
 
 .si {
-  padding: 9px 9px;
-  border-radius: 12px;
+  padding: 7px 6px;
+  border-radius: 9px;
+}
+
+.si .k {
+  font-size: 10px;
 }
 
 .si .v {
   font-size: 14px;
+  font-weight: 700;
 }
 
 .si small {
   color: var(--muted);
   font-size: 9px;
   line-height: 1.35;
-}
-
-.calc-details {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.calc-details summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  list-style: none;
-}
-
-.calc-details summary::-webkit-details-marker {
-  display: none;
-}
-
-.calc-details summary::after {
-  content: "＋";
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.calc-details[open] summary::after {
-  content: "－";
-}
-
-.calc-details .hint {
-  margin-top: 8px;
-}
-
-.summary-foot {
-  margin-top: 8px;
 }
 
 .page-heading {
@@ -2239,6 +2038,12 @@ input[type="time"] {
 
 .page-actions .today-chip {
   margin-left: 0;
+}
+
+@media (max-width: 390px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .hero {
@@ -2302,12 +2107,6 @@ input[type="time"] {
   padding: 5px 8px;
   text-align: right;
   font-weight: 700;
-}
-
-.perf-help {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 10px;
 }
 
 .ring {
@@ -2385,11 +2184,6 @@ input[type="time"] {
   margin-bottom: 10px;
 }
 
-.export-hint {
-  margin-top: 7px;
-  text-align: center;
-}
-
 .link-btn {
   display: inline-flex;
   align-items: center;
@@ -2449,29 +2243,23 @@ input[type="time"] {
   font-size: 11px;
 }
 
-@media (min-width: 430px) {
-  .cell-main.is-ot15,
-  .cell-main.is-ot2,
-  .cell-main.is-ot3 {
-    font-size: 17px;
-  }
-}
-
 @media (max-width: 360px) {
   .pay-amount {
     font-size: 30px;
   }
 
   .cell {
-    height: 58px;
+    height: 52px;
   }
 
   .cell-main {
     font-size: 12px;
   }
 
-  .cell-main.is-ot {
-    font-size: 13px;
+  .cell-main.is-ot15,
+  .cell-main.is-ot2,
+  .cell-main.is-ot3 {
+    font-size: 10.5px;
   }
 
   .glance-link {
@@ -2492,7 +2280,7 @@ input[type="time"] {
   }
 
   .cell {
-    height: 58px;
+    height: 52px;
   }
 
   .ring {

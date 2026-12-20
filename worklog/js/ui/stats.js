@@ -123,7 +123,6 @@ export function renderStats(root) {
   const ringB = p3 + p2
   const ringEmpty = ringTotal <= 0
   const actualWorkDays = t.workDays - t.projectedWorkDays
-  const factorText = Number.isInteger(factor) ? String(factor) : factor.toFixed(3).replace(/0+$/, '')
 
   root.innerHTML = `
     <div class="page-head">
@@ -150,21 +149,13 @@ export function renderStats(root) {
         </div>
         ${hasForecast ? `<span class="estimate-tag">含预计 ${fmtDays(t.projectedWorkDays + t.projectedLeaveDays + t.projectedAbsentDays)} 天</span>` : ''}
       </div>
-      <div class="hero-parts">
-        <span>底薪 <b>¥${fmtMoney(s.monthlySalary)}</b></span>
-        <i aria-hidden="true">+</i>
-        <span>加班费 <b>¥${fmtMoney(s.otPay)}</b></span>
-        ${s.sickPay > 0 ? `<i aria-hidden="true">−</i><span>病假 <b>¥${fmtMoney(s.sickPay)}</b></span>` : ''}
-      </div>
       <div class="perf-control">
         <label for="perfInput">当月绩效</label>
         <div class="perf-input">
           <input id="perfInput" type="number" min="0" max="100" step="1" inputmode="decimal" value="${performancePct}" aria-label="当月绩效百分比" />
           <span>%</span>
         </div>
-        <span class="perf-help">只加成加班费 · ×${factorText}</span>
       </div>
-      <div class="sub">折算时薪 ¥${fmtMoney(s.rate)} / 小时 · 底薪不变，绩效和预估值都不是到手工资</div>
     </section>
 
     <div class="card ring-card">
@@ -192,20 +183,6 @@ export function renderStats(root) {
             .join('')}
         </div>
       </div>
-      <div class="hint ring-hint">${hasForecast ? '金额含预计记录。' : ''}2× 与 1.5× 已按缺勤、事假、调休抵扣后的计薪工时计算；3× 不参与抵扣。${performancePct > 0 ? `已乘绩效系数 ×${factorText}。` : ''}</div>
-    </div>
-
-    <div class="card formula-card">
-      <div class="formula-line">
-        <span>抵缺勤后加班 =</span>
-        <b>${fmtH(s.ot15e)}</b><span>1.5×</span>
-        <span class="op">+</span>
-        <b>${fmtH(s.ot2e)}</b><span>2×</span>
-        <span class="op">+</span>
-        <b>${fmtH(t.ot3)}</b><span>3×</span>
-      </div>
-      <div class="formula-total">= <b>${fmtH(s.otAfterOffset)} h</b></div>
-      <div class="hint">已冲抵 ${fmtH(s.offsetApplied)} h；${s.owed > 0 ? `还有 ${fmtH(s.owed)} h 待冲抵。` : '没有待冲抵。'} 冲抵顺序为 2× → 1.5×，3× 法定不抵扣。${hasForecast ? ` 含预计加班 ${fmtH(t.projectedOt15 + t.projectedOt2 + t.projectedOt3)} h 的原始工时。` : ''}</div>
     </div>
 
     <div class="card">
@@ -220,7 +197,7 @@ export function renderStats(root) {
         <div class="row"><span class="l">请假</span><span class="r">${fmtDays(t.leaveDays - t.projectedLeaveDays)} 天${projectPart(t.projectedLeaveDays, t.projectedLeaveDays)}${leaveParts.length ? ' · ' + leaveParts.join(' / ') : ''}</span></div>
         <div class="row"><span class="l">绩效加成</span><span class="r">${performancePct > 0 ? `+¥${fmtMoney(s.performancePay)}` : '绩效 0%'}</span></div>
         ${s.sickPay > 0 ? `<div class="row"><span class="l">病假扣款</span><span class="r" style="color:var(--absent)">-¥${fmtMoney(s.sickPay)}</span></div>` : ''}
-        ${t.plannedDays > 0 ? `<div class="row"><span class="l">排休</span><span class="r">${fmtDays(t.plannedDays)} 天（不计薪）</span></div>` : ''}
+        ${t.plannedDays > 0 ? `<div class="row"><span class="l">排休</span><span class="r">${fmtDays(t.plannedDays)} 天</span></div>` : ''}
         <div class="row"><span class="l">未填（今天及以前）</span><span class="r">${t.emptyDays} 天</span></div>
       </div>
     </div>
@@ -241,7 +218,6 @@ export function renderStats(root) {
 
     <div class="export-wrap">
       <button class="btn block" type="button" data-export>导出本月 CSV</button>
-      <div class="hint export-hint">CSV 含预计行；当日加班费已含绩效，不含月度抵扣和病假扣款。</div>
     </div>
   `
 

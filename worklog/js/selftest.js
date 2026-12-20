@@ -309,15 +309,97 @@ test('未来预估：只对当前月今天之后、无记录且非排休的日�
   eq(before.status, 'empty')
 })
 
-test('未来预估：排休日不计薪，也不计入预计天数', () => {
+test('未来预估：排休工作日按预计缺勤抵扣，不生成上班', () => {
   const days = { '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 } }
   const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-28', includeForecast: true })
   eq(m.totals.projectedWorkDays, 1)
   eq(m.totals.plannedDays, 1)
+  eq(m.totals.projectedAbsentDays, 1)
   eq(m.totals.projectedOt2, 10)
   eq(m.totals.projectedOt15, 0)
-  eq(m.otAfterOffset, 10)
-  eq(m.estimatedPay, 5000 + R * 2 * 10)
+  eq(m.otAfterOffset, 2)
+  eq(m.estimatedPay, 5000 + R * 2 * 2)
+  const nov30 = m.list[29]
+  eq(nov30.status, 'planned')
+  eq(nov30.absentDays, 1)
+})
+
+test('未到排休：工作日预计缺勤先冲 2×、再冲 1.5×，不动 3× 和底薪', () => {
+  const days = {
+    '2026-11-02': work('2026-11-02', '08:00', '19:00'),
+    '2026-11-07': work('2026-11-07', '10:00', '18:00'),
+    '2026-11-11': work('2026-11-11', '08:00', '19:00', 60, { dayTypeOverride: 'statutory' }),
+    '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 },
+  }
+  const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-29', includeForecast: true })
+  eq(m.totals.projectedWorkDays, 0)
+  eq(m.totals.projectedAbsentDays, 1)
+  eq(m.totals.ot2, 7)
+  eq(m.totals.ot15, 2)
+  eq(m.ot2e, 0)
+  eq(m.ot15e, 1)
+  eq(m.otAfterOffset, 11)
+  eq(m.owed, 0)
+  eq(m.estimatedPay, 5000 + R * (1.5 * 1 + 3 * 10))
+})
+
+test('未到排休：整月无加班时只累计待冲抵，不扣底薪', () => {
+  const days = { '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 } }
+  const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-29', includeForecast: true })
+  eq(m.totals.projectedWorkDays, 0)
+  eq(m.totals.projectedAbsentDays, 1)
+  eq(m.offsetApplied, 0)
+  eq(m.owed, 8)
+  eq(m.otAfterOffset, 0)
+  eq(m.estimatedPay, 5000)
+})
+
+test('未来预估：休息日的排休不算缺勤，也不生成预计上班', () => {
+  const days = { '2026-11-29': { date: '2026-11-29', status: 'planned', days: 1, updatedAt: 0 } }
+  const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-28', includeForecast: true })
+  eq(m.totals.plannedDays, 1)
+  eq(m.totals.absentDays, 0)
+  eq(m.totals.projectedAbsentDays, 0)
+  eq(m.totals.projectedWorkDays, 1)
+  eq(m.totals.projectedOt15, 2)
+  eq(m.otAfterOffset, 2)
+  eq(m.estimatedPay, 5000 + R * 1.5 * 2)
+})
+
+test('未到排休：今天尚未结算的排休也算预计缺勤', () => {
+  const days = { '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 } }
+  const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-30', includeForecast: true })
+  eq(m.totals.projectedWorkDays, 0)
+  eq(m.totals.projectedAbsentDays, 1)
+  eq(m.owed, 8)
+  eq(m.estimatedPay, 5000)
+})
+
+test('排休预计缺勤只在当前月且开启预计时生效', () => {
+  const days = {
+    '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 },
+    '2026-12-01': { date: '2026-12-01', status: 'planned', days: 1, updatedAt: 0 },
+  }
+  const off = calcMonth('2026-11', days, settings, map, { today: '2026-11-29', includeForecast: false })
+  eq(off.totals.plannedDays, 1)
+  eq(off.totals.absentDays, 0)
+  eq(off.totals.projectedAbsentDays, 0)
+  const other = calcMonth('2026-12', days, settings, map, { today: '2026-11-29', includeForecast: true })
+  eq(other.totals.plannedDays, 1)
+  eq(other.totals.absentDays, 0)
+  eq(other.totals.projectedAbsentDays, 0)
+})
+
+test('排休克日结算为休息后仍按实际缺勤抵扣，不重复计入预计', () => {
+  const days = { '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 } }
+  const changed = settleDuePlans(days, '2026-12-01', 1)
+  eq(changed[0], '2026-11-30')
+  eq(days['2026-11-30'].status, 'rest')
+  const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-30', includeForecast: true })
+  eq(m.totals.absentDays, 1)
+  eq(m.totals.projectedAbsentDays, 0)
+  eq(m.owed, 8)
+  eq(m.estimatedPay, 5000)
 })
 
 test('未来预估：明确休息记录优先，不被默认班次覆盖', () => {
@@ -344,15 +426,15 @@ test('未来预估：明确病假/缺勤作为预计缺勤，不生成上班', (
   eq(m.estimatedPay, 5000 - R * 8 * 0.4)
 })
 
-test('未来预支缺勤：计入预计缺勤并单列待冲抵，不生成负加班', () => {
+test('未来预支缺勤与排休：计入预计缺勤并单列待冲抵，不生成负加班', () => {
   const days = {
     '2026-11-29': { date: '2026-11-29', status: 'absent', days: 1, updatedAt: 0 },
     '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 },
   }
   const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-28', includeForecast: true })
-  eq(m.totals.projectedAbsentDays, 1)
+  eq(m.totals.projectedAbsentDays, 2)
   eq(m.otAfterOffset, 0)
-  eq(m.owed, 8)
+  eq(m.owed, 16)
   eq(m.estimatedPay, 5000)
 })
 
@@ -406,6 +488,15 @@ test('CSV：预计行标明预计，状态为上班（预计）', () => {
   eq(row[8], '10.00')
   eq(row[10], '10.00')
   eq(row[12], (R * 1.2 * 20).toFixed(2))
+})
+
+test('CSV：当前月排休工作日标为预计，并计入缺勤天数列', () => {
+  const days = { '2026-11-30': { date: '2026-11-30', status: 'planned', days: 1, updatedAt: 0 } }
+  const m = calcMonth('2026-11', days, settings, map, { today: '2026-11-28', includeForecast: true })
+  const row = calcToRow(m.list[29], settings)
+  eq(row[2], '排休')
+  eq(row[3], '预计')
+  eq(row[11], 1)
 })
 
 test('数据迁移：旧时薪折算为等额月薪并要求核对，旧字段不再参与计算', () => {
