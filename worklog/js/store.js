@@ -2,6 +2,7 @@ import { loadDB, saveDB, defaultDB } from './storage.js'
 import { currentYm, todayStr } from './date.js'
 import { buildHolidayMap, BUILTIN_HOLIDAYS } from './holidays.js'
 import { settleDuePlans } from './plans.js'
+import { normalizePerformancePct } from './calc.js'
 
 const db = loadDB()
 
@@ -45,6 +46,22 @@ export function setTab(tab) {
 export function setYm(ym) {
   state.ym = ym
   notify()
+}
+
+export function getPerformancePct(ym) {
+  const month = state.months && state.months[ym]
+  return normalizePerformancePct(month && month.performancePct)
+}
+
+/** 绩效属于月份，不是全局设置；修改某月不会改写其他月份的历史。 */
+export function setPerformancePct(ym, value) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym))) return
+  const performancePct = normalizePerformancePct(value)
+  commit((s) => {
+    if (!s.months || typeof s.months !== 'object') s.months = {}
+    if (performancePct === 0) delete s.months[ym]
+    else s.months[ym] = { ...(s.months[ym] || {}), performancePct }
+  })
 }
 
 export function openDay(date) {
@@ -149,6 +166,7 @@ export function setFeed(feed) {
 export function clearRecords() {
   commit((s) => {
     s.days = {}
+    s.months = {}
     s.sheetDate = null
   })
 }
@@ -158,6 +176,7 @@ export function replaceDB(next) {
   commit((s) => {
     s.settings = safe.settings
     s.days = safe.days
+    s.months = safe.months || {}
     s.holidays = safe.holidays
     s.feed = safe.feed
     s.meta = safe.meta

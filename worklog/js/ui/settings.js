@@ -13,13 +13,13 @@ import {
 } from '../store.js'
 import { exportPayload, parseImport } from '../storage.js'
 import { HOLIDAY_VERSION } from '../holidays.js'
-import { effectiveRate } from '../calc.js'
+import { effectiveRate, effectiveSickPayRatio } from '../calc.js'
 import { fmtMoney, download, readTextFile } from './dom.js'
 import { openSheet, closeSheet } from './sheet.js'
 import { canInstall, promptInstall, isStandalone, isSecureContextOk } from '../pwa.js'
 import { fetchHolidayFeed } from '../feed.js'
 
-const APP_VERSION = '1.2.0'
+const APP_VERSION = '1.4.0'
 
 export function renderSettings(root) {
   const s = state.settings
@@ -38,31 +38,35 @@ export function renderSettings(root) {
     <div class="page-head">
       <div>
         <h1 class="page-title">设置</h1>
-        <div class="page-sub">当前时薪 ¥${fmtMoney(rate)} / 小时</div>
+        <div class="page-sub">加班费按月底薪折算，折合 ¥${fmtMoney(rate)} / 小时</div>
       </div>
     </div>
 
     <section class="section">
       <h3>薪资</h3>
+      ${
+        s.salaryReviewRequired
+          ? `<div class="notice salary-review">
+              <div><b>请核对月底薪</b><span>旧版按时薪计算，已按原时薪 × 21.75 × 8 折成等额月薪。这个值不一定等于你的真实底薪。</span></div>
+              <button class="btn sm" type="button" data-act="confirmSalary">已核对，保留此数</button>
+            </div>`
+          : ''
+      }
       <div class="card">
         <div class="setting-row">
-          <span class="lbl">计薪方式</span>
-          <div class="seg" style="width:150px">
-            <button class="${s.rateMode === 'hourly' ? 'on' : ''}" data-act="rateMode" data-value="hourly">时薪</button>
-            <button class="${s.rateMode === 'monthly' ? 'on' : ''}" data-act="rateMode" data-value="monthly">月薪</button>
-          </div>
+          <label class="lbl" for="monthlySalary">月底薪（元）</label>
+          <input id="monthlySalary" type="number" min="0" step="100" data-num="monthlySalary" value="${Number(s.monthlySalary) || 0}" />
         </div>
-        ${
-          s.rateMode === 'hourly'
-            ? `<div class="setting-row"><span class="lbl">时薪（元）</span><input type="number" min="0" step="0.01" data-num="hourlyRate" value="${Number(s.hourlyRate) || 0}" /></div>`
-            : `<div class="setting-row"><span class="lbl">月薪（元）</span><input type="number" min="0" step="100" data-num="monthlySalary" value="${Number(s.monthlySalary) || 0}" /></div>
-               <div class="setting-row"><span class="lbl">折算时薪</span><span class="tnum">¥${fmtMoney(rate)}</span></div>`
-        }
         <div class="setting-row">
-          <span class="lbl" style="color:var(--muted);font-size:12px">换算口径</span>
-          <span class="hint" style="margin:0">月薪 ÷ 21.75 ÷ 8</span>
+          <span class="lbl">折算时薪（仅作加班费基数）</span>
+          <span class="tnum">¥${fmtMoney(rate)}</span>
+        </div>
+        <div class="setting-row">
+          <span class="lbl">当月绩效</span>
+          <button class="link-btn" type="button" data-act="stats">在统计页按月填写 <span aria-hidden="true">›</span></button>
         </div>
       </div>
+      <div class="hint" style="margin:8px 4px 0">折算时薪 = 月底薪 ÷ 21.75 ÷ 8。绩效每月单独保存，只加成加班费，不改底薪，也不提高病假扣款。</div>
     </section>
 
     <section class="section">
@@ -95,7 +99,7 @@ export function renderSettings(root) {
         <div class="setting-row"><span class="lbl">加点倍率（工作日超 8h）</span><input type="number" min="0" step="0.1" data-mult="ot15" value="${s.multipliers.ot15}" /></div>
         <div class="setting-row"><span class="lbl">休息日倍率</span><input type="number" min="0" step="0.1" data-mult="ot2" value="${s.multipliers.ot2}" /></div>
         <div class="setting-row"><span class="lbl">法定节假日倍率</span><input type="number" min="0" step="0.1" data-mult="ot3" value="${s.multipliers.ot3}" /></div>
-        <div class="setting-row"><span class="lbl">病假工资比例（%）</span><input type="number" min="0" max="100" step="5" data-num="sickPct" value="${Math.round((Number(s.sickPayRatio) || 0) * 100)}" /></div>
+        <div class="setting-row"><span class="lbl">病假工资比例（%）</span><input type="number" min="0" max="100" step="5" data-num="sickPct" value="${Math.round(effectiveSickPayRatio(s) * 100)}" /></div>
       </div>
       <div class="hint" style="margin:8px 4px 0">缺勤/事假/调休先冲减休息日加班，再冲减加点；法定节假日 3× 工时不参与抵扣。</div>
     </section>
@@ -170,8 +174,10 @@ export function renderSettings(root) {
       <h3>关于</h3>
       <div class="card">
         <div class="setting-row"><span class="lbl">版本</span><span class="tnum">${APP_VERSION}</span></div>
-        <div class="setting-row"><span class="lbl">抵缺勤后工时</span><span class="hint" style="margin:0">加班 + 加点 − 缺勤×8</span></div>
-        <div class="setting-row"><span class="lbl">加班费</span><span class="hint" style="margin:0">1.5×加点 + 2×休息日 + 3×法定</span></div>
+        <div class="setting-row"><span class="lbl">薪资口径</span><span class="hint" style="margin:0">底薪 + 加班费 − 病假扣款（未扣社保、个税）</span></div>
+        <div class="setting-row"><span class="lbl">抵缺勤后加班</span><span class="hint" style="margin:0">计薪加班先扣 2×，再扣 1.5×；3× 不抵扣</span></div>
+        <div class="setting-row"><span class="lbl">加班费</span><span class="hint" style="margin:0">（1.5×加点 + 2×休息日 + 3×法定）×（1 + 绩效%）</span></div>
+        <div class="setting-row"><span class="lbl">未来预估</span><span class="hint" style="margin:0">本月今天之后，无记录且非排休的日期按默认班次预计</span></div>
       </div>
     </section>
   `
@@ -180,8 +186,11 @@ export function renderSettings(root) {
     const t = e.target.closest('[data-act]')
     if (!t) return
     const act = t.dataset.act
-    if (act === 'rateMode') {
-      patchSettings({ rateMode: t.dataset.value })
+    if (act === 'confirmSalary') {
+      patchSettings({ salaryReviewRequired: false })
+      toast('已保留折算后的月底薪')
+    } else if (act === 'stats') {
+      setTab('stats')
     } else if (act === 'addShift') {
       addShift({
         id: 's' + Date.now().toString(36),
@@ -250,10 +259,8 @@ export function renderSettings(root) {
       if (!Number.isFinite(v)) v = 0
       if (key === 'sickPct') {
         patchSettings({ sickPayRatio: Math.max(0, Math.min(100, v)) / 100 })
-      } else if (key === 'hourlyRate') {
-        patchSettings({ hourlyRate: Math.max(0, v) })
       } else if (key === 'monthlySalary') {
-        patchSettings({ monthlySalary: Math.max(0, v) })
+        patchSettings({ monthlySalary: Math.max(0, v), salaryReviewRequired: false })
       }
       return
     }

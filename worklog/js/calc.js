@@ -1,10 +1,30 @@
 import { daysInMonth, isWeekend, pad2 } from './date.js'
 
+export const STANDARD_MONTH_DAYS = 21.75
+export const STANDARD_DAY_HOURS = 8
+
+/** 月薪是唯一薪资基准；时薪只作为内部折算值。 */
 export function effectiveRate(settings) {
-  if (settings.rateMode === 'monthly') {
-    return (Number(settings.monthlySalary) || 0) / 21.75 / 8
-  }
-  return Number(settings.hourlyRate) || 0
+  return (Number(settings.monthlySalary) || 0) / STANDARD_MONTH_DAYS / STANDARD_DAY_HOURS
+}
+
+/** 病假工资比例；直接调用计算函数时也回退到界面声明的默认 60%。 */
+export function effectiveSickPayRatio(settings) {
+  const raw = settings && settings.sickPayRatio
+  if (raw === undefined || raw === null || raw === '') return 0.6
+  const value = Number(raw)
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.6
+}
+
+/** 月度绩效以百分数传入，限制在 0–100，最多保留两位小数。 */
+export function normalizePerformancePct(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return 0
+  return Math.max(0, Math.min(100, Math.round(n * 100) / 100))
+}
+
+export function performanceFactor(performancePct) {
+  return 1 + normalizePerformancePct(performancePct) / 100
 }
 
 export function toMinutes(t) {
@@ -64,11 +84,16 @@ export const DAY_TYPE_LABEL = {
   statutory: '法定节假日',
 }
 
-function hoursForRecord(rec, settings) {
-  const shift =
-    settings.shifts.find((s) => s.id === rec.shiftId) ||
+function defaultShiftFor(settings) {
+  return (
     settings.shifts.find((s) => s.id === settings.defaultShiftId) ||
     settings.shifts[0]
+  )
+}
+
+function hoursForRecord(rec, settings) {
+  const shift =
+    settings.shifts.find((s) => s.id === rec.shiftId) || defaultShiftFor(settings)
   const start = rec.start || (shift ? shift.start : '08:00')
   const end = rec.end || (shift ? shift.end : '17:00')
   const brk = rec.breakMinutes != null ? Number(rec.breakMinutes) : shift ? Number(shift.breakMinutes) : 0
@@ -79,8 +104,9 @@ function hoursForRecord(rec, settings) {
 
 /**
  * 单日计算，只产出桶（不含缺勤抵扣）。
+ * performancePct 仅用于当日展示金额；月度结算会先汇总再统一乘绩效。
  */
-export function calcDay(rec, date, settings, holidayMap) {
+export function calcDay(rec, date, settings, holidayMap, performancePct = 0) {
   const dayType = resolveDayType(date, rec, holidayMap)
   const status = rec ? rec.status : 'empty'
   const base = {
@@ -88,6 +114,7 @@ export function calcDay(rec, date, settings, holidayMap) {
     dayType,
     status,
     leaveType: rec ? rec.leaveType : undefined,
+    projected: false,
     shiftName: '',
     start: '',
     end: '',
@@ -95,6 +122,7 @@ export function calcDay(rec, date, settings, holidayMap) {
     spanMinutes: 0,
     rawHours: 0,
     hours: 0,
+    overtimeHours: 0,
     ot15: 0,
     ot2: 0,
     ot3: 0,
@@ -140,11 +168,12 @@ export function calcDay(rec, date, settings, holidayMap) {
   let ot15 = 0
   let ot2 = 0
   let ot3 = 0
-  if (dayType === 'workday') ot15 = Math.max(0, hours - 8)
+  if (dayType === 'workday') ot15 = Math.max(0, hours - STANDARD_DAY_HOURS)
   else if (dayType === 'restday') ot2 = hours
   else ot3 = hours
 
-  const amount = dayAmount({ dayType, status: 'work', hours, ot15, ot2, ot3 }, settings)
+  const overtimeHours = ot15 + ot2 + ot3
+  const amount = dayAmount({ dayType, status: 'work', hours, ot15, ot2, ot3 }, settings, performancePct)
 
   return {
     ...base,
@@ -156,6 +185,7 @@ export function calcDay(rec, date, settings, holidayMap) {
     spanMinutes: span,
     rawHours: raw,
     hours,
+    overtimeHours,
     ot15,
     ot2,
     ot3,
@@ -163,36 +193,69 @@ export function calcDay(rec, date, settings, holidayMap) {
   }
 }
 
-export function dayAmount(calc, settings) {
+/** 当日加班费（含绩效），不含月度缺勤抵扣和病假扣款。 */
+export function dayAmount(calc, settings, performancePct = 0) {
   if (!calc || calc.status !== 'work') return 0
   const r = effectiveRate(settings)
   const m = settings.multipliers
-  return r * (m.ot15 * calc.ot15 + m.ot2 * calc.ot2 + m.ot3 * calc.ot3)
+  const original = r * (m.ot15 * calc.ot15 + m.ot2 * calc.ot2 + m.ot3 * calc.ot3)
+  return original * performanceFactor(performancePct)
+}
+
+/** 无记录的未来日期使用的临时默认班次记录；不保存到 days。 */
+function projectedWorkRecord(date, settings) {
+  const shift = defaultShiftFor(settings)
+  return {
+    date,
+    status: 'work',
+    shiftId: shift ? shift.id : undefined,
+    start: shift ? shift.start : '08:00',
+    end: shift ? shift.end : '17:00',
+    breakMinutes: shift ? shift.breakMinutes : 0,
+    days: 1,
+  }
 }
 
 /**
  * 月度汇总。
  * 缺勤/事假/调休的小时数按顺序冲减：休息日加班(2×) → 加点(1.5×) → 欠班；
  * 法定加班(3×) 永不参与抵扣。
+ *
+ * options.today + options.includeForecast 都提供时，才只对当前月今天之后的无记录日期
+ * 按默认班次做预估。预估不会写入原始记录，也不与真实记录混为同一口径。
  */
-export function calcMonth(ym, dayRecords, settings, holidayMap) {
+export function calcMonth(ym, dayRecords, settings, holidayMap, options = {}) {
   const n = daysInMonth(ym)
+  const records = dayRecords || {}
+  const performancePct = normalizePerformancePct(options.performancePct)
+  const today =
+    typeof options.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(options.today)
+      ? options.today
+      : ''
+  const forecastMonth = options.includeForecast === true && today.slice(0, 7) === ym
   const list = []
   const totals = {
     workDays: 0,
+    projectedWorkDays: 0,
     restDays: 0,
     plannedDays: 0,
     emptyDays: 0,
     leaveDays: 0,
+    projectedLeaveDays: 0,
     absentDays: 0,
+    projectedAbsentDays: 0,
     personalDays: 0,
     sickDays: 0,
     annualDays: 0,
     compDays: 0,
     hours: 0,
+    projectedHours: 0,
     ot15: 0,
     ot2: 0,
     ot3: 0,
+    projectedOt15: 0,
+    projectedOt2: 0,
+    projectedOt3: 0,
     workdayCount: 0,
     restdayCount: 0,
     statutoryCount: 0,
@@ -201,7 +264,11 @@ export function calcMonth(ym, dayRecords, settings, holidayMap) {
 
   for (let i = 1; i <= n; i++) {
     const date = `${ym}-${pad2(i)}`
-    const c = calcDay(dayRecords[date], date, settings, holidayMap)
+    const stored = records[date]
+    const isFuture = forecastMonth && date > today
+    const rec = stored || (isFuture ? projectedWorkRecord(date, settings) : null)
+    const c = calcDay(rec, date, settings, holidayMap, performancePct)
+    if (isFuture) c.projected = true
     list.push(c)
 
     if (c.dayType === 'workday') totals.workdayCount++
@@ -215,17 +282,30 @@ export function calcMonth(ym, dayRecords, settings, holidayMap) {
       totals.ot2 += c.ot2
       totals.ot3 += c.ot3
       if (c.dayType === 'statutory') totals.statutoryWorkDays++
+      if (c.projected) {
+        totals.projectedWorkDays++
+        totals.projectedHours += c.hours
+        totals.projectedOt15 += c.ot15
+        totals.projectedOt2 += c.ot2
+        totals.projectedOt3 += c.ot3
+      }
     } else if (c.status === 'rest') {
-      if (c.absentDays > 0) totals.absentDays += c.absentDays
-      else totals.restDays++
+      if (c.absentDays > 0) {
+        totals.absentDays += c.absentDays
+        if (c.projected) totals.projectedAbsentDays += c.absentDays
+      } else {
+        totals.restDays++
+      }
     } else if (c.status === 'planned') {
       totals.plannedDays += c.days
     } else if (c.status === 'empty') {
       totals.emptyDays++
     } else if (c.status === 'absent') {
       totals.absentDays += c.absentDays
+      if (c.projected) totals.projectedAbsentDays += c.absentDays
     } else if (c.status === 'leave') {
       totals.leaveDays += c.days
+      if (c.projected) totals.projectedLeaveDays += c.days
       totals.personalDays += c.personalDays
       totals.sickDays += c.sickDays
       totals.annualDays += c.annualDays
@@ -233,7 +313,7 @@ export function calcMonth(ym, dayRecords, settings, holidayMap) {
     }
   }
 
-  const settled = settle(totals, settings)
+  const settled = settle(totals, settings, performancePct)
 
   return {
     ym,
@@ -244,37 +324,66 @@ export function calcMonth(ym, dayRecords, settings, holidayMap) {
 }
 
 /**
- * 月度结算：把桶汇总成抵缺勤后工时与加班费。
- * 欠班只作为结算内部结果，不从 3× 加班费里扣，保证三薪不被缺勤侵蚀。
+ * 月度结算：把桶汇总成抵缺勤后加班、加班费与应发估算。
+ * 绩效只对抵扣后的加班费整体乘一次；待冲抵小时不形成负数，也不侵蚀 3× 或底薪。
  */
-export function settle(totals, settings) {
+export function settle(totals, settings, performancePct = 0) {
   const rate = effectiveRate(settings)
   const m = settings.multipliers
-  const offsetDays = totals.absentDays + totals.personalDays + totals.compDays
-  const offsetHours = 8 * offsetDays
+  const pct = normalizePerformancePct(performancePct)
+  const monthSalary = Number(settings.monthlySalary) || 0
 
-  const ot2e = Math.max(0, totals.ot2 - offsetHours)
-  const rem = Math.max(0, offsetHours - totals.ot2)
-  const ot15e = Math.max(0, totals.ot15 - rem)
-  const owed = Math.max(0, rem - totals.ot15)
+  const ot15 = Number(totals.ot15) || 0
+  const ot2 = Number(totals.ot2) || 0
+  const ot3 = Number(totals.ot3) || 0
+  const offsetDays =
+    (Number(totals.absentDays) || 0) +
+    (Number(totals.personalDays) || 0) +
+    (Number(totals.compDays) || 0)
+  const offsetHours = STANDARD_DAY_HOURS * offsetDays
 
-  const otTotal = totals.ot15 + totals.ot2 + totals.ot3
-  const ledger = otTotal - offsetHours
-  const otPay = rate * (m.ot2 * ot2e + m.ot15 * ot15e + m.ot3 * totals.ot3)
-  const sickPay = rate * 8 * totals.sickDays * (1 - (Number(settings.sickPayRatio) || 0))
+  const offset2 = Math.min(ot2, offsetHours)
+  const after2 = offsetHours - offset2
+  const offset15 = Math.min(ot15, after2)
+  const offsetApplied = offset2 + offset15
+  const owed = Math.max(0, after2 - offset15)
+
+  const ot2e = ot2 - offset2
+  const ot15e = ot15 - offset15
+  const otTotal = ot15 + ot2 + ot3
+  const otAfterOffset = ot15e + ot2e + ot3
+
+  const originalOtPay = rate * (m.ot2 * ot2e + m.ot15 * ot15e + m.ot3 * ot3)
+  const performancePay = originalOtPay * (pct / 100)
+  const otPay = originalOtPay + performancePay
+  const sickPay =
+    rate *
+    STANDARD_DAY_HOURS *
+    (Number(totals.sickDays) || 0) *
+    (1 - effectiveSickPayRatio(settings))
+  const netOtPay = otPay - sickPay
+  const estimatedPay = monthSalary + netOtPay
 
   return {
     rate,
+    performancePct: pct,
+    performanceFactor: performanceFactor(pct),
     offsetDays,
     offsetHours,
+    offsetApplied,
     ot2e,
     ot15e,
     owed,
     otTotal,
-    ledger,
+    otAfterOffset,
+    originalOtPay,
+    performancePay,
     otPay,
     sickPay,
-    pay: otPay - sickPay,
+    netOtPay,
+    pay: netOtPay,
+    monthlySalary: monthSalary,
+    estimatedPay,
   }
 }
 
@@ -283,7 +392,9 @@ export function calcToRow(c, settings) {
   const leave = c.status === 'leave' ? LEAVE_LABEL[c.leaveType] || '请假' : ''
   const statusText =
     c.status === 'work'
-      ? '上班'
+      ? c.projected
+        ? '上班（预计）'
+        : '上班'
       : c.status === 'rest'
         ? c.absentDays > 0
           ? '缺勤'
@@ -297,8 +408,9 @@ export function calcToRow(c, settings) {
               : '未填'
   return [
     c.date,
-    c.dayType === 'workday' ? '工作日' : c.dayType === 'restday' ? '休息日' : '法定节假日',
+    dayTypeLabel(c.dayType),
     statusText,
+    c.projected ? '预计' : '实际',
     c.shiftName || '',
     c.start || '',
     c.end || '',

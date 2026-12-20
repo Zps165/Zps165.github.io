@@ -8,7 +8,7 @@
 // 所以改完页面文件直接刷新就能拿到新版，不需要为了「更新缓存」去改 VERSION。
 // VERSION（= 缓存名）只在需要一次性丢弃全部旧缓存时才升。
 
-const VERSION = 'worklog-1.3.0'
+const VERSION = 'worklog-1.4.0'
 const CACHE = VERSION
 
 const PRECACHE = [

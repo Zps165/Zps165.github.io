@@ -1,5 +1,14 @@
-import { state, openDay, closeDay, saveDay, deleteDay, getHolidayMap, toast } from '../store.js'
-import { calcDay, dayAmount, resolveDayType, spanMinutes, effectiveRate, LEAVE_LABEL } from '../calc.js'
+import {
+  state,
+  openDay,
+  closeDay,
+  saveDay,
+  deleteDay,
+  getHolidayMap,
+  getPerformancePct,
+  toast,
+} from '../store.js'
+import { calcDay, dayAmount, resolveDayType, spanMinutes, effectiveRate, effectiveSickPayRatio, LEAVE_LABEL } from '../calc.js'
 import { dateLabel, isWeekend, todayStr } from '../date.js'
 import { esc, fmtDays, fmtH, fmtMoney } from './dom.js'
 import { openSheet, updateSheet, closeSheet } from './sheet.js'
@@ -9,8 +18,8 @@ const LEAVE_ORDER = ['annual', 'sick', 'personal', 'comp']
 const LEAVE_HINT = {
   annual: '带薪年假：不扣款、不计缺勤',
   sick: '病假：按病假工资比例扣减，不冲减加班',
-  personal: '事假：无薪，按缺勤处理（优先冲减加班）',
-  comp: '调休：从加班余额中扣减，不扣钱',
+  personal: '事假：按 8h/天冲减加班，不直接扣底薪',
+  comp: '调休：按 8h/天冲减加班余额，不直接扣底薪',
 }
 
 export function openDaySheet(date) {
@@ -44,7 +53,7 @@ function mount(date, draft, existed) {
 
   const refreshPreview = () => {
     if (!preview) return
-    preview.innerHTML = previewHtml(draft, date, settings)
+    preview.innerHTML = previewHtml(draft, date, settings, getPerformancePct(date.slice(0, 7)))
   }
 
   openSheet(sheetHtml(date, draft, existed, settings), closeDay)
@@ -335,7 +344,7 @@ function leaveHtml(draft) {
 
 function absentHtml(draft) {
   return `<div class="sheet-section">
-    <div class="hint">缺勤：无薪，1 天按 8 小时计，优先冲减休息日加班。</div>
+    <div class="hint">缺勤：1 天按 8 小时冲减加班（先 2×、再 1.5×，3× 不抵扣），不直接扣底薪。</div>
     <div class="field" style="margin-top:6px">
       <label>天数</label>
       ${daysSeg(draft)}
@@ -357,7 +366,7 @@ function plannedHtml(dayType) {
 function restHtml(draft, dayType) {
   if (dayType === 'workday') {
     return `<div class="sheet-section">
-      <div class="hint">工作日休息 = 缺勤：按 8 小时/天扣减，并优先冲减休息日加班。若当天是公司放假，请把上面的日期类型改成「休息日」。</div>
+      <div class="hint">工作日休息 = 缺勤：按 8 小时/天冲减休息日加班，再冲减 1.5× 加点，不直接扣底薪。若当天是公司放假，请把上面的日期类型改成「休息日」。</div>
       <div class="field" style="margin-top:6px">
         <label>缺勤天数</label>
         ${daysSeg(draft)}
@@ -374,9 +383,9 @@ function daysSeg(draft) {
   </div>`
 }
 
-function previewHtml(draft, date, settings) {
+function previewHtml(draft, date, settings, performancePct) {
   const map = getHolidayMap()
-  const c = calcDay(draft, date, settings, map)
+  const c = calcDay(draft, date, settings, map, performancePct)
   const rate = effectiveRate(settings)
 
   if (c.status === 'planned') {
@@ -389,39 +398,44 @@ function previewHtml(draft, date, settings) {
   }
 
   if (c.status === 'work') {
-    const pay = dayAmount(c, settings)
+    const pay = dayAmount(c, settings, performancePct)
     const otLabel = c.ot15 > 0 ? '加点' : c.ot2 > 0 || c.ot3 > 0 ? '加班' : '加班'
     return `<div class="preview">
       <div><div class="pv">${fmtH(c.hours)}</div><div class="pl">计薪 h</div></div>
       <div><div class="pv">${fmtH(c.ot15 + c.ot2 + c.ot3)}</div><div class="pl">${otLabel} h</div></div>
-      <div><div class="pv money">¥${fmtMoney(pay)}</div><div class="pl">当日</div></div>
+      <div><div class="pv money">¥${fmtMoney(pay)}</div><div class="pl">当日加班费</div></div>
     </div>
-    <div class="hint" style="text-align:center">本班 ${fmtH(c.spanMinutes / 60)}h − 休息 ${c.breakMinutes} 分钟${Math.abs(c.rawHours - c.hours) > 0.001 ? ` · 取整前 ${fmtH(c.rawHours)}h` : ''}</div>`
+    <div class="hint" style="text-align:center">本班 ${fmtH(c.spanMinutes / 60)}h − 休息 ${c.breakMinutes} 分钟${Math.abs(c.rawHours - c.hours) > 0.001 ? ` · 取整前 ${fmtH(c.rawHours)}h` : ''}${performancePct > 0 ? ` · 已含绩效 ${performancePct}%` : ''}</div>`
   }
 
-  let deduct = 0
+  let thirdValue = '¥0.00'
+  let thirdLabel = '扣款'
   let note = ''
   if (c.status === 'absent') {
-    deduct = rate * 8 * c.days
-    note = '无薪缺勤'
+    thirdValue = `${fmtH(8 * c.days)} h`
+    thirdLabel = '可冲抵加班'
+    note = '不直接扣底薪'
   } else if (c.status === 'leave') {
     if (c.leaveType === 'sick') {
-      deduct = rate * 8 * c.days * (1 - (Number(settings.sickPayRatio) || 0))
-      note = `病假工资 ${Math.round((Number(settings.sickPayRatio) || 0) * 100)}%`
+      thirdValue = `-¥${fmtMoney(rate * 8 * c.days * (1 - effectiveSickPayRatio(settings)))}`
+      note = `病假工资 ${Math.round(effectiveSickPayRatio(settings) * 100)}%`
     } else if (c.leaveType === 'personal') {
-      deduct = rate * 8 * c.days
-      note = '无薪事假'
+      thirdValue = `${fmtH(8 * c.days)} h`
+      thirdLabel = '可冲抵加班'
+      note = '不直接扣底薪'
     } else if (c.leaveType === 'comp') {
-      deduct = 0
+      thirdValue = `${fmtH(8 * c.days)} h`
+      thirdLabel = '冲减加班'
       note = `冲减加班 ${fmtH(8 * c.days)}h`
     } else {
-      deduct = 0
+      thirdLabel = '不冲抵'
       note = '带薪年假'
     }
   } else if (c.status === 'rest') {
     if (c.absentDays > 0) {
-      deduct = rate * 8 * c.days
-      note = '工作日休息，按缺勤计'
+      thirdValue = `${fmtH(8 * c.days)} h`
+      thirdLabel = '可冲抵加班'
+      note = '工作日休息按缺勤计，不直接扣底薪'
     } else {
       note = '正常休息，不计薪'
     }
@@ -430,7 +444,7 @@ function previewHtml(draft, date, settings) {
   return `<div class="preview">
     <div><div class="pv">${fmtDays(c.days || 0)}</div><div class="pl">天</div></div>
     <div><div class="pv">${fmtH(c.days ? 8 * c.days : 0)}</div><div class="pl">标准 h</div></div>
-    <div><div class="pv money">${deduct ? '-¥' + fmtMoney(deduct) : '¥0.00'}</div><div class="pl">扣款</div></div>
+    <div><div class="pv money">${thirdValue}</div><div class="pl">${thirdLabel}</div></div>
   </div>
   <div class="hint" style="text-align:center">${esc(note)}</div>`
 }

@@ -24,6 +24,12 @@ export function fmtMoney(n) {
   return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+/** 带符号位置的金额，避免负数显示成 ¥-96.00。 */
+export function fmtCurrency(n) {
+  const v = Number(n) || 0
+  return `${v < 0 ? '−' : ''}¥${fmtMoney(Math.abs(v))}`
+}
+
 export function fmtDays(n) {
   const v = Number(n) || 0
   return Number.isInteger(v) ? String(v) : v.toFixed(1)
